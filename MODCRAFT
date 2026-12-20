@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>My Block Craft</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; margin: 0; padding: 0; }
+    body { overflow: hidden; font-family: sans-serif; background: #222; color: white; }
+
+    /* オープニング画面（タイトル） */
+    #title-screen {
+      position: fixed; inset: 0;
+      background: linear-gradient(135deg, #4b79a1, #283e51);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 100;
+    }
+    .logo {
+      font-size: 56px; font-weight: bold; letter-spacing: 3px;
+      text-shadow: 4px 4px 0 #111; margin-bottom: 50px;
+    }
+    .mc-btn {
+      width: 320px; padding: 14px; margin: 8px;
+      background: #727272; border: 3px solid #000;
+      box-shadow: inset 3px 3px 0 #aaa, inset -3px -3px 0 #444;
+      color: white; font-size: 18px; font-weight: bold;
+      text-shadow: 2px 2px 0 #222; cursor: pointer; text-align: center;
+    }
+    .mc-btn:hover { background: #5a73a8; box-shadow: inset 3px 3px 0 #8ca8e6, inset -3px -3px 0 #384a70; }
+
+    /* ロード画面 */
+    #loading-screen {
+      position: fixed; inset: 0;
+      background: repeating-linear-gradient(45deg, #3b2a1e 0, #3b2a1e 20px, #2e2017 20px, #2e2017 40px);
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 90;
+    }
+    .bar-wrap { width: 300px; height: 16px; border: 2px solid #888; background: #111; margin-top: 20px; }
+    .bar-fill { width: 0%; height: 100%; background: #55ff55; transition: width 1.2s linear; }
+
+    /* ゲーム画面UI */
+    #crosshair {
+      position: fixed; top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 24px; color: white; text-shadow: 1px 1px 0 #000;
+      pointer-events: none; display: none; z-index: 10;
+    }
+    #hotbar {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      display: none; gap: 8px; background: rgba(0,0,0,0.6); padding: 8px; border: 2px solid #555; z-index: 10;
+    }
+    .slot {
+      width: 44px; height: 44px; border: 3px solid #666;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: bold; text-shadow: 1px 1px 0 #000;
+    }
+    .slot.active { border-color: #fff; transform: scale(1.1); }
+    #guide {
+      position: fixed; top: 10px; left: 10px;
+      background: rgba(0,0,0,0.5); padding: 10px; font-size: 13px; line-height: 1.6;
+      display: none; z-index: 10;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 1. オープニング画面 -->
+  <div id="title-screen">
+    <div class="logo">BLOCK CRAFT</div>
+    <div class="mc-btn" onclick="startGame()">シングルプレイ（ゲーム開始）</div>
+    <div class="mc-btn" onclick="alert('「シングルプレイ」を押すとすぐ遊べます！')">設定</div>
+  </div>
+
+  <!-- 2. ロード画面 -->
+  <div id="loading-screen">
+    <h2>ワールドを生成中...</h2>
+    <div class="bar-wrap"><div class="bar-fill" id="bar"></div></div>
+  </div>
+
+  <!-- 3. ゲーム画面のUI -->
+  <div id="guide">
+    画面をクリックして操作開始（ESCで解除）<br>
+    [W A S D] 移動 ／ [スペース] ジャンプ<br>
+    [左クリック] ブロック破壊 ／ [右クリック] ブロック設置<br>
+    [1〜4キー] ブロック切り替え
+  </div>
+  <div id="crosshair">+</div>
+  <div id="hotbar">
+    <div class="slot active" style="background:#55aa55;">1</div>
+    <div class="slot" style="background:#8b5a2b;">2</div>
+    <div class="slot" style="background:#888888;">3</div>
+    <div class="slot" style="background:#d2b48c;">4</div>
+  </div>
+
+  <!-- 3Dゲーム本体プログラム -->
+  <script src="https://cloudflare.com"></script>
+  <script>
+    let gameStarted = false;
+
+    function startGame() {
+      document.getElementById('title-screen').style.display = 'none';
+      document.getElementById('loading-screen').style.display = 'flex';
+      setTimeout(() => { document.getElementById('bar').style.width = '100%'; }, 50);
+
+      setTimeout(() => {
+        document.getElementById('loading-screen').style.display = 'none';
+        document.getElementById('crosshair').style.display = 'block';
+        document.getElementById('hotbar').style.display = 'flex';
+        document.getElementById('guide').style.display = 'block';
+        gameStarted = true;
+        document.body.requestPointerLock();
+      }, 1400);
+    }
+
+    // 3D空間の準備
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87CEEB);
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const sun = new THREE.DirectionalLight(0xffffff, 0.6);
+    sun.position.set(10, 25, 15);
+    scene.add(sun);
+
+    // ブロック生成
+    const blocks = [];
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const colors = [0x55aa55, 0x8b5a2b, 0x888888, 0xd2b48c];
+    let selectedColor = colors[0];
+
+    function addBlock(x, y, z, color) {
+      const mat = new THREE.MeshLambertMaterial({ color });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      scene.add(mesh);
+      blocks.push(mesh);
+    }
+
+    // 地面を作る（20x20）
+    for (let x = -10; x < 10; x++) {
+      for (let z = -10; z < 10; z++) {
+        addBlock(x, 0, z, 0x55aa55);
+      }
+    }
+
+    // 視点・移動処理
+    camera.position.set(0, 2.5, 5);
+    let yaw = 0, pitch = 0, vy = 0, canJump = false;
+    const keys = {};
+
+    document.body.addEventListener('click', () => {
+      if (gameStarted && document.pointerLockElement !== document.body) {
+        document.body.requestPointerLock();
+      }
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (document.pointerLockElement === document.body) {
+        yaw -= e.movementX * 0.002;
+        pitch = Math.max(-1.5, Math.min(1.5, pitch - e.movementY * 0.002));
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = yaw;
+        camera.rotation.x = pitch;
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (['1','2','3','4'].includes(e.key)) {
+        const idx = Number(e.key) - 1;
+        selectedColor = colors[idx];
+        document.querySelectorAll('.slot').forEach((s, i) => s.classList.toggle('active', i === idx));
+      }
+    });
+    document.addEventListener('keyup', (e) => keys[e.code] = false);
+
+    // ブロック破壊・設置
+    const ray = new THREE.Raycaster();
+    window.addEventListener('mousedown', (e) => {
+      if (document.pointerLockElement !== document.body) return;
+      ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const hits = ray.intersectObjects(blocks);
+      if (hits.length > 0 && hits[0].distance < 6) {
+        const h = hits[0];
+        if (e.button === 0) {
+          scene.remove(h.object);
+          blocks.splice(blocks.indexOf(h.object), 1);
+        } else if (e.button === 2) {
+          const p = h.object.position.clone().add(h.face.normal);
+          addBlock(p.x, p.y, p.z, selectedColor);
+        }
+      }
+    });
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    function loop() {
+      requestAnimationFrame(loop);
+      if (gameStarted) {
+        const spd = 0.1;
+        const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+        const rgt = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        if (keys['KeyW']) camera.position.addScaledVector(fwd, spd);
+        if (keys['KeyS']) camera.position.addScaledVector(fwd, -spd);
+        if (keys['KeyA']) camera.position.addScaledVector(rgt, -spd);
+        if (keys['KeyD']) camera.position.addScaledVector(rgt, spd);
+
+        vy -= 0.01;
+        camera.position.y += vy;
+        if (camera.position.y <= 2.5) { camera.position.y = 2.5; vy = 0; canJump = true; }
+        if (keys['Space'] && canJump) { vy = 0.2; canJump = false; }
+      }
+      renderer.render(scene, camera);
+    }
+    loop();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
